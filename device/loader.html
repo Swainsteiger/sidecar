@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- sidecar-loader: installed on the Car Thing in place of DeskThing's web app. It waits until the
+     Sidecar companion on the PC answers (over USB, via adb reverse), then opens it. While the PC is
+     off it shows a dim clock. Plain ES5 for the Car Thing's Chrome 69. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Sidecar</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #3a3d44; overflow: hidden;
+    font-family: "Noto Sans", Arial, sans-serif; -webkit-user-select: none; user-select: none; cursor: none; }
+  /* Kept left of centre: the knob covers the right edge of the screen. */
+  #wrap { position: absolute; left: 0; top: 0; bottom: 0; right: 96px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; }
+  #clock { font-size: 120px; font-weight: 300; letter-spacing: -2px; color: #4a4e57; }
+  #note { font-size: 18px; margin-top: 8px; color: #33363c; }
+</style>
+</head>
+<body>
+<div id="wrap"><div id="clock"></div><div id="note">Waiting for the PC…</div></div>
+<script>
+  var BASE = "http://127.0.0.1:__PORT__/";
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function draw() {
+    // The PC sets the device clock over adb; the UI saves its UTC offset and 12/24h choice.
+    var off = parseInt(localStorage.getItem("sidecar.tzOffset") || "0", 10) || 0;
+    var h24 = localStorage.getItem("sidecar.clock24") === "1";
+    var d = new Date(Date.now() + off * 60000);
+    var h = d.getUTCHours(), m = d.getUTCMinutes();
+    var year = new Date().getUTCFullYear();
+    document.getElementById("clock").textContent = year < 2024 ? "" : (h24 ? pad(h) : (h % 12 || 12)) + ":" + pad(m);
+  }
+  function tryConnect() {
+    var x = new XMLHttpRequest();
+    x.timeout = 1500;
+    x.onload = function () { if (x.status === 200) location.replace(BASE + "?from=loader"); else later(); };
+    x.onerror = x.ontimeout = later;
+    try { x.open("GET", BASE + "ping?" + Date.now(), true); x.send(); } catch (e) { later(); }
+  }
+  function later() { setTimeout(tryConnect, 2000); }
+  draw();
+  setInterval(draw, 5000);
+  tryConnect();
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+node_modules/
+dist/
+# Outside programs (see scripts/get-tools.ps1); not ours to redistribute
+bin/
+# Old planning notes
+HANDOVER.md
+*.log
+.env
