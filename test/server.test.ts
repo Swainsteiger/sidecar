@@ -271,3 +271,11 @@ test("fps average and 1% low", () => {
   assert.equal(s.low1, 20);
   assert.equal(fpsStats([10, 10]), null);
 });
+
+test("parseDevices finds the Car Thing, even without a serial", async () => {
+  const { parseDevices } = await import("../companion/adb.ts");
+  assert.equal(parseDevices("List of devices attached\n8550RO82Q11P           device product:spotify-car-thing model:Car_Thing device:evt transport_id:3\n"), "8550RO82Q11P");
+  assert.equal(parseDevices("List of devices attached\n(no serial number)     device product:spotify-car-thing model:Car_Thing device:evt transport_id:1\n"), "(no serial number)");
+  assert.equal(parseDevices("List of devices attached\nABC unauthorized usb:1\n"), null);
+  assert.equal(parseDevices("List of devices attached\n\n"), null);
+});

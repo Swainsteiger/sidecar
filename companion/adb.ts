@@ -68,16 +68,15 @@ export const shell = (cmd: string, timeoutMs?: number) => adb(["shell", cmd], ti
 
 // Serial of the connected Car Thing, or null.
 export async function findDevice(): Promise<string | null> {
-  const out = await adb(["devices", "-l"], 8000);
-  for (const line of out.split(/\r?\n/).slice(1)) {
-    const m = /^(\S+)\s+device\b(.*)$/.exec(line.trim());
-    if (m && /Car_Thing|superbird|spotify/i.test(m[2])) return m[1];
-  }
-  for (const line of out.split(/\r?\n/).slice(1)) {
-    const m = /^(\S+)\s+device\b/.exec(line.trim());
-    if (m) return m[1];
-  }
-  return null;
+  return parseDevices(await adb(["devices", "-l"], 8000));
+}
+
+// The serial can be "(no serial number)" (seen after a PC start: the Car Thing came up without its
+// USB serial string), so match anything up to the state. Commands don't use -s, so any name works.
+export function parseDevices(out: string): string | null {
+  const lines = out.split(/\r?\n/).slice(1).map((l) => /^(.+?)\s+device\b(.*)$/.exec(l.trim())).filter(Boolean) as RegExpExecArray[];
+  const thing = lines.find((m) => /Car_Thing|superbird|spotify/i.test(m[2]));
+  return thing ? thing[1] : lines.length ? lines[0][1] : null;
 }
 
 export async function ensureReverse(port: number) {
