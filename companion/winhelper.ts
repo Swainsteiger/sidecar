@@ -13,7 +13,8 @@ export interface MediaState {
   playing: boolean;
   pos: number; // seconds
   dur: number;
-  artVersion: number; // bumps when the cover changes; 0 = no cover
+  artVersion: number; // changes when the cover changes; 0 = no cover
+  shuffle: boolean | null; // null: the player can't shuffle
 }
 
 export interface AudioState {
@@ -51,6 +52,9 @@ export class WinHelper extends EventEmitter {
   net: { rx: number; tx: number; t: number } | null = null;
   art: Buffer | null = null;
   artVersion = 0;
+  // The Car Thing caches /art?v=<n>, so a version must never be reused, not even after a restart:
+  // count up from the start time.
+  private artSeq = Date.now();
   private proc: ChildProcess | null = null;
   private buf = "";
   private nextId = 1;
@@ -141,7 +145,7 @@ export class WinHelper extends EventEmitter {
     }
     if (typeof j.art === "string") {
       this.art = j.art ? Buffer.from(j.art, "base64") : null;
-      this.artVersion = this.art ? this.artVersion + 1 : 0;
+      this.artVersion = this.art ? ++this.artSeq : 0;
       if (this.media) this.media.artVersion = this.artVersion;
       return;
     }
@@ -165,6 +169,7 @@ export class WinHelper extends EventEmitter {
           pos: Number(m.pos) || 0,
           dur: Number(m.dur) || 0,
           artVersion: this.artVersion,
+          shuffle: typeof m.shuffle === "boolean" ? m.shuffle : null,
         };
       } else {
         this.media = null;
@@ -173,4 +178,32 @@ export class WinHelper extends EventEmitter {
       this.emit("state");
     }
   }
+}
+
+// Opens Apple Music and plays the whole library shuffled (see win/applemusic.ps1). One run at a time.
+let startingMusic: Promise<{ ok: boolean; error?: string }> | null = null;
+export function startAppleMusic(): Promise<{ ok: boolean; error?: string }> {
+  if (startingMusic) return startingMusic;
+  const script = fileURLToPath(new URL("./win/applemusic.ps1", import.meta.url));
+  startingMusic = new Promise<{ ok: boolean; error?: string }>((resolve) => {
+    const p = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    let out = "";
+    p.stdout!.setEncoding("utf8");
+    p.stdout!.on("data", (d: string) => (out += d));
+    const timer = setTimeout(() => p.kill(), 60_000);
+    p.on("error", (e) => resolve({ ok: false, error: e.message }));
+    p.on("exit", () => {
+      clearTimeout(timer);
+      try {
+        const j = JSON.parse(out.trim().split(/\r?\n/).pop() || "");
+        resolve({ ok: !!j.ok, error: typeof j.error === "string" ? j.error : undefined });
+      } catch {
+        resolve({ ok: false, error: "Apple Music took too long" });
+      }
+    });
+  }).finally(() => (startingMusic = null));
+  return startingMusic;
 }

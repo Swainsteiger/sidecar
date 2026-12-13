@@ -224,11 +224,16 @@ small { font-size: .55em; font-weight: 500; color: var(--muted); margin-left: 1p
 .m-album { font-size: 13px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m-seek { display: flex; align-items: center; margin-top: 12px; height: 16px; font-size: 12px; }
 .m-seek .bar { flex: 1; margin: 0 8px; }
-.m-ctrl { display: flex; align-items: center; margin-top: 12px; }
-.mc { width: 52px; height: 52px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--hi); margin-right: 12px; color: var(--text); }
-.mc svg { width: 24px; height: 24px; }
-.mc.play { width: 62px; height: 62px; background: var(--accent); color: var(--on-accent); }
-.mc.play svg { width: 26px; height: 26px; }
+.m-ctrl { display: flex; align-items: center; margin-top: 14px; }
+.mc { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--hi); margin-right: 12px; color: var(--text); flex: none; }
+.mc svg { width: 30px; height: 30px; }
+.mc.play { width: 78px; height: 78px; background: var(--accent); color: var(--on-accent); }
+.mc.play svg { width: 34px; height: 34px; }
+.mc.sm { width: 52px; height: 52px; color: var(--muted); }
+.mc.sm svg { width: 24px; height: 24px; }
+.mc.sm.lit { color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.m-start { display: flex; align-items: center; height: 64px; padding: 0 26px 0 20px; border-radius: 32px; background: var(--accent); color: var(--on-accent); font-size: 18px; font-weight: 650; }
+.m-start svg { width: 28px; height: 28px; margin-right: 10px; }
 .m-toggles { display: flex; height: 70px; }
 .tg { flex: 1; background: var(--card); border: 1px solid var(--hi); border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); min-width: 0; }
 .tg + .tg { margin-left: 8px; }

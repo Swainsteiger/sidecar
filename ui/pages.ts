@@ -348,6 +348,7 @@ export function pageMedia(v: View, posNow: number | null): string {
   const m = v.data.media;
   const a = v.data.audio;
   const toggles = `<div class="m-toggles">
+    <div class="tg" data-f="media:startmusic">${icons.shuffle}<span>Shuffle all</span></div>
     <div class="tg${a && a.micMuted ? " lit bad" : ""}" data-f="media:micmute">${a && a.micMuted ? icons.micmute : icons.mic}<span>${a && a.micMuted ? "Mic off" : "Mic on"}</span></div>
     <div class="tg${a && a.spkMuted ? " lit bad" : ""}" data-f="media:mute">${a && a.spkMuted ? icons.mute : icons.speaker}<span>${a && a.spkMuted ? "Muted" : "Sound"}</span></div>
     <div class="tg" data-f="media:voldown">${icons.voldown}<span>Vol −</span></div>
@@ -356,8 +357,8 @@ export function pageMedia(v: View, posNow: number | null): string {
   </div>`;
   if (!m) {
     return `<div class="media">
-      <div class="card m-now idle"><div class="m-art ph">${icons.music}</div><div class="m-info"><div class="m-title muted">Nothing playing</div><div class="muted">Start music in Spotify, Apple Music or a browser.</div>
-      <div class="m-ctrl"><div class="mc" data-f="media:prev">${icons.prev}</div><div class="mc play" data-f="media:playpause">${icons.play}</div><div class="mc" data-f="media:next">${icons.next}</div></div></div></div>
+      <div class="card m-now idle"><div class="m-art ph">${icons.music}</div><div class="m-info"><div class="m-title muted">Nothing playing</div><div class="muted">Play your whole Apple Music library on shuffle.</div>
+      <div class="m-ctrl"><div class="m-start" data-f="media:startmusic">${icons.play}<span>Start playing</span></div></div></div></div>
       ${toggles}
     </div>`;
   }
@@ -372,7 +373,7 @@ export function pageMedia(v: View, posNow: number | null): string {
         <div class="m-artist">${esc(m.artist)}</div>
         <div class="m-album muted">${esc(m.album)}</div>
         <div class="m-seek">${m.dur > 0 ? `<span class="num muted" data-pos>${fmtDuration(pos)}</span>${bar(pct, "accent", true)}<span class="num muted">${fmtDuration(m.dur)}</span>` : ""}</div>
-        <div class="m-ctrl"><div class="mc" data-f="media:prev">${icons.prev}</div><div class="mc play" data-f="media:playpause">${m.playing ? icons.pause : icons.play}</div><div class="mc" data-f="media:next">${icons.next}</div></div>
+        <div class="m-ctrl">${m.shuffle === null || m.shuffle === undefined ? "" : `<div class="mc sm${m.shuffle ? " lit" : ""}" data-f="media:shuffle">${icons.shuffle}</div>`}<div class="mc" data-f="media:prev">${icons.prev}</div><div class="mc play" data-f="media:playpause">${m.playing ? icons.pause : icons.play}</div><div class="mc" data-f="media:next">${icons.next}</div></div>
       </div>
     </div>
     ${toggles}

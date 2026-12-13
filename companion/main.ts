@@ -15,7 +15,7 @@ import { fetchCalendars } from "./calendar.ts";
 import { UsageTracker } from "./claude.ts";
 import { alertsFile, loadAlerts } from "./alerts.ts";
 import { parseShortcut, runShortcut, type Shortcut } from "./shortcuts.ts";
-import { WinHelper } from "./winhelper.ts";
+import { WinHelper, startAppleMusic } from "./winhelper.ts";
 import { NetworkMonitor } from "./network.ts";
 import { SteamWatcher, launchGame, steamCover } from "./steam.ts";
 import { fetchGithub } from "./github.ts";
@@ -299,7 +299,7 @@ try {
 
 // ---------- actions from the Car Thing ----------
 
-const MEDIA_KINDS = new Set(["playpause", "next", "prev", "volup", "voldown", "micmute", "mute"]);
+const MEDIA_KINDS = new Set(["playpause", "next", "prev", "volup", "voldown", "micmute", "mute", "shuffle"]);
 
 async function helperCommand(cmd: string): Promise<ActionResult> {
   const r = await helper.command(cmd);
@@ -322,7 +322,15 @@ async function handleAction(a: Action): Promise<ActionResult> {
       return runShortcut(sc);
     }
     case "media":
+      if (a.cmd === "startmusic") {
+        // It has to bring Apple Music to the front and click in it, which would throw you out of a game.
+        const playing = state.steam && state.steam.playing;
+        if (playing) return { ok: false, error: `Not while ${playing.name} is running` };
+        const r = await startAppleMusic();
+        return r.ok ? { ok: true, message: "Shuffling all songs" } : { ok: false, error: r.error || "Couldn't start Apple Music" };
+      }
       if (!MEDIA_KINDS.has(a.cmd)) return { ok: false, error: "Unknown command" };
+      if (a.cmd === "shuffle") return helper.running ? helperCommand("shuffle") : { ok: false, error: "Shuffle isn't available" };
       if (helper.running) return helperCommand(a.cmd);
       return runShortcut({ label: a.cmd, kind: a.cmd, arg: "" });
     case "steam": {

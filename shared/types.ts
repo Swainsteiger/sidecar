@@ -101,6 +101,7 @@ export interface MediaData {
   pos: number; // s
   dur: number; // s
   artVersion: number; // fetch /art?v=<n> when it changes; 0 = no cover
+  shuffle: boolean | null; // null: the player can't shuffle
   at: number;
 }
 
@@ -215,7 +216,7 @@ export interface Payloads {
 // What the Car Thing posts to /api/action.
 export type Action =
   | { action: "shortcut"; index: number }
-  | { action: "media"; cmd: "playpause" | "next" | "prev" | "volup" | "voldown" | "micmute" | "mute" }
+  | { action: "media"; cmd: "playpause" | "next" | "prev" | "volup" | "voldown" | "micmute" | "mute" | "shuffle" | "startmusic" }
   | { action: "steam"; id: number }
   | { action: "speedtest" }
   | { action: "brightness"; step?: number; level?: number } // step/level in %

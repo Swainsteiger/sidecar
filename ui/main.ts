@@ -327,7 +327,10 @@ function act(f: string) {
   if (kind === "dvol") return openVol(arg);
   let a: Action | null = null;
   let label = "";
-  if (kind === "media") a = { action: "media", cmd: arg as "playpause" };
+  if (kind === "media") {
+    a = { action: "media", cmd: arg as "playpause" };
+    if (arg === "startmusic") toast(true, "Opening Apple Music…");
+  }
   else if (kind === "tile") {
     const i = Number(arg);
     a = { action: "shortcut", index: i };

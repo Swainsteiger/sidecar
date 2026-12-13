@@ -99,7 +99,37 @@ try {
   [Console]::Out.WriteLine((@{ warn = "media unavailable: $($_.Exception.Message)" } | ConvertTo-Json -Compress))
 }
 
+# Apple Music doesn't report or accept shuffle through the media session: use its Shuffle button
+# (UI Automation). The button is found once and kept until it goes stale.
+$amShuffleBtn = $null
+$amShuffleAt = [DateTime]::MinValue
+$amShuffleState = $null
+function Get-AMShuffleButton {
+  if ($script:amShuffleBtn) { return $script:amShuffleBtn }
+  Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+  $p = Get-Process AppleMusic -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+  if (-not $p) { return $null }
+  $A = [System.Windows.Automation.AutomationElement]
+  $root = $A::FromHandle($p.MainWindowHandle)
+  $script:amShuffleBtn = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'ShuffleButton')))
+  return $script:amShuffleBtn
+}
+function Get-AMShuffle([switch]$Toggle) {
+  try {
+    $b = Get-AMShuffleButton
+    if (-not $b) { return $null }
+    $tp = $b.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+    if ($Toggle) { $tp.Toggle() }
+    return [string]$tp.Current.ToggleState -eq 'On'
+  } catch {
+    $script:amShuffleBtn = $null
+    return $null
+  }
+}
+
 $lastArtKey = ''
+$lastArt = ''
+$artChecks = @()
 $propsCache = $null
 $propsKey = ''
 $propsAt = [DateTime]::MinValue
@@ -127,8 +157,18 @@ function Get-Media {
   $dur = ($tl.EndTime - $tl.StartTime).TotalSeconds
   if ($dur -gt 0 -and $pos -gt $dur) { $pos = $dur }
   $key = "$app|$($p.Title)|$($p.Artist)|$($p.AlbumTitle)"
+  # Apple Music changes the title before the cover: a read right after a track change can return the
+  # previous song's cover. Read it again 2, 5 and 10 s later, and report it only when it changed.
   if ($key -ne $script:lastArtKey) {
     $script:lastArtKey = $key
+    $now = Get-Date
+    $script:artChecks = @($now, $now.AddSeconds(2), $now.AddSeconds(5), $now.AddSeconds(10))
+  }
+  if ($script:artChecks.Count -and (Get-Date) -ge $script:artChecks[0]) {
+    $script:artChecks = @($script:artChecks | Select-Object -Skip 1)
+    # The cached properties may be from before the change: read them fresh.
+    $p = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+    $script:propsCache = $p; $script:propsAt = Get-Date
     $art = ''
     try {
       if ($p.Thumbnail) {
@@ -145,7 +185,19 @@ function Get-Media {
         }
       }
     } catch { }
-    [Console]::Out.WriteLine((@{ art = $art; key = $key } | ConvertTo-Json -Compress))
+    if ($art -ne $script:lastArt) {
+      $script:lastArt = $art
+      [Console]::Out.WriteLine((@{ art = $art; key = $key } | ConvertTo-Json -Compress))
+    }
+  }
+  $shuffle = $null
+  if ($pb.Controls.IsShuffleEnabled -and $pb.IsShuffleActive -ne $null) { $shuffle = [bool]$pb.IsShuffleActive }
+  elseif ($app -like 'AppleInc.AppleMusic*') {
+    if (((Get-Date) - $script:amShuffleAt).TotalSeconds -ge 2) {
+      $script:amShuffleState = Get-AMShuffle
+      $script:amShuffleAt = Get-Date
+    }
+    $shuffle = $script:amShuffleState
   }
   return @{
     app = $app
@@ -156,6 +208,7 @@ function Get-Media {
     pos = [math]::Round($pos, 1)
     dur = [math]::Round($dur, 1)
     key = $key
+    shuffle = $shuffle
   }
 }
 
@@ -167,6 +220,18 @@ function Invoke-Media($action) {
     'playpause' { return Await ($s.TryTogglePlayPauseAsync()) ([bool]) }
     'next' { return Await ($s.TrySkipNextAsync()) ([bool]) }
     'prev' { return Await ($s.TrySkipPreviousAsync()) ([bool]) }
+    'shuffle' {
+      $pb = $s.GetPlaybackInfo()
+      if (-not $pb.Controls.IsShuffleEnabled) {
+        if ($s.SourceAppUserModelId -like 'AppleInc.AppleMusic*') {
+          $r = Get-AMShuffle -Toggle
+          $script:amShuffleState = $r; $script:amShuffleAt = Get-Date
+          return $r -ne $null
+        }
+        return $false
+      }
+      return Await ($s.TryChangeShuffleActiveAsync(-not [bool]$pb.IsShuffleActive)) ([bool])
+    }
   }
   return $false
 }
@@ -221,6 +286,11 @@ while ($true) {
         'volup' { $reply.volume = [SidecarAudio]::SetVolume([SidecarAudio]::GetVolume() + 4) }
         'voldown' { $reply.volume = [SidecarAudio]::SetVolume([SidecarAudio]::GetVolume() - 4) }
         'vol' { $reply.volume = [SidecarAudio]::SetVolume([int]$arg) }
+        'shuffle' {
+          $done = $false
+          try { $done = Invoke-Media 'shuffle' } catch { }
+          if (-not $done) { $reply.ok = $false; $reply.error = 'This player has no shuffle' }
+        }
         { $_ -in 'playpause', 'next', 'prev' } {
           $done = $false
           try { $done = Invoke-Media $cmd } catch { }
