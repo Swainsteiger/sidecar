@@ -274,8 +274,12 @@ test("fps average and 1% low", () => {
 
 test("parseDevices finds the Car Thing, even without a serial", async () => {
   const { parseDevices } = await import("../companion/adb.ts");
-  assert.equal(parseDevices("List of devices attached\n8550RO82Q11P           device product:spotify-car-thing model:Car_Thing device:evt transport_id:3\n"), "8550RO82Q11P");
-  assert.equal(parseDevices("List of devices attached\n(no serial number)     device product:spotify-car-thing model:Car_Thing device:evt transport_id:1\n"), "(no serial number)");
+  assert.deepEqual(parseDevices("List of devices attached\n8550RO82Q11P           device product:spotify-car-thing model:Car_Thing device:evt transport_id:3\n"), { serial: "8550RO82Q11P", transportId: "3" });
+  assert.deepEqual(parseDevices("List of devices attached\n(no serial number)     device product:spotify-car-thing model:Car_Thing device:evt transport_id:1\n"), { serial: "(no serial number)", transportId: "1" });
   assert.equal(parseDevices("List of devices attached\nABC unauthorized usb:1\n"), null);
+  // A tablet alongside, listed first: still the Car Thing. A tablet alone: nothing.
+  const tab = "TAB123                 device product:tablet model:onn_tablet device:tb transport_id:7\n";
+  assert.deepEqual(parseDevices("List of devices attached\n" + tab + "8550RO82Q11P           device product:spotify-car-thing model:Car_Thing device:evt transport_id:9\n"), { serial: "8550RO82Q11P", transportId: "9" });
+  assert.equal(parseDevices("List of devices attached\n" + tab), null);
   assert.equal(parseDevices("List of devices attached\n\n"), null);
 });

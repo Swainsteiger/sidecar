@@ -40,12 +40,17 @@ export function adbPath(): string | null {
 let adbQueue: Promise<unknown> = Promise.resolve();
 let lastDeviceCmd = 0;
 
+// Which device commands go to: the Car Thing's transport id from the last `adb devices -l`. Without it,
+// adb picks "the" device, which is wrong (or an error) once a phone or tablet is plugged in too.
+let target: string[] = [];
+
 export function adb(args: string[], timeoutMs = 15_000): Promise<string> {
   const bin = adbPath();
   if (!bin) return Promise.reject(new Error("adb not found"));
   const run = () =>
     new Promise<string>((resolve, reject) => {
-      execFile(bin, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
+      const full = args[0] === "devices" ? args : [...target, ...args];
+      execFile(bin, full, { timeout: timeoutMs, windowsHide: true, maxBuffer: 8 << 20 }, (err, stdout, stderr) => {
         if (err) reject(new Error((String(stderr).trim() || err.message).split(/\r?\n/)[0]));
         else resolve(String(stdout));
       });
@@ -66,17 +71,22 @@ export function adb(args: string[], timeoutMs = 15_000): Promise<string> {
 
 export const shell = (cmd: string, timeoutMs?: number) => adb(["shell", cmd], timeoutMs);
 
-// Serial of the connected Car Thing, or null.
+// Serial of the connected Car Thing, or null. Also points every later command at it.
 export async function findDevice(): Promise<string | null> {
-  return parseDevices(await adb(["devices", "-l"], 8000));
+  const d = parseDevices(await adb(["devices", "-l"], 8000));
+  target = !d ? [] : d.transportId ? ["-t", d.transportId] : d.serial !== "(no serial number)" ? ["-s", d.serial] : [];
+  return d ? d.serial : null;
 }
 
 // The serial can be "(no serial number)" (seen after a PC start: the Car Thing came up without its
-// USB serial string), so match anything up to the state. Commands don't use -s, so any name works.
-export function parseDevices(out: string): string | null {
+// USB serial string), so match anything up to the state, and address it by transport id. Only the
+// Car Thing counts: any other phone or tablet on adb is left alone.
+export function parseDevices(out: string): { serial: string; transportId: string | null } | null {
   const lines = out.split(/\r?\n/).slice(1).map((l) => /^(.+?)\s+device\b(.*)$/.exec(l.trim())).filter(Boolean) as RegExpExecArray[];
   const thing = lines.find((m) => /Car_Thing|superbird|spotify/i.test(m[2]));
-  return thing ? thing[1] : lines.length ? lines[0][1] : null;
+  if (!thing) return null;
+  const t = /\btransport_id:(\d+)/.exec(thing[2]);
+  return { serial: thing[1], transportId: t ? t[1] : null };
 }
 
 export async function ensureReverse(port: number) {
@@ -94,14 +104,15 @@ export async function setBrightness(level: number) {
 }
 
 // Everything needed on connect in one shell session: set brightness, report whether Sidecar is installed.
-export async function connectSetup(level: number): Promise<{ loader: boolean; watchdog: boolean }> {
+export async function connectSetup(level: number): Promise<{ loader: boolean; backup: boolean; watchdog: boolean }> {
   const v = Math.max(0, Math.min(255, Math.round(level)));
   const out = await shell(
     `echo ${v} > ${BACKLIGHT}; echo "loader=$(grep -c sidecar-loader ${WEBAPP}/index.html 2>/dev/null)"; ` +
+      `if [ -f ${BACKUP}/index.html ]; then echo backup=1; else echo backup=0; fi; ` +
       `if [ -f ${WATCHDOG_SCRIPT} ] && [ -f ${WATCHDOG_CONF} ]; then echo watchdog=1; else echo watchdog=0; fi`
   );
   const val = (k: string) => parseInt((new RegExp(`${k}=(\\d+)`).exec(out) || [])[1] || "0", 10);
-  return { loader: val("loader") > 0, watchdog: val("watchdog") > 0 };
+  return { loader: val("loader") > 0, backup: val("backup") > 0, watchdog: val("watchdog") > 0 };
 }
 
 // adbd watchdog (device/adbd-watchdog.sh): restarts the Car Thing's adbd and USB link if adbd dies,

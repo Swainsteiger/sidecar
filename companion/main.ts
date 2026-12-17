@@ -602,11 +602,20 @@ const link = new DeviceLink(cfg.port, async () => {
   try {
     const r = await connectSetup(level);
     lastBrightness = level;
-    if (!r.loader) console.log("[adb] Sidecar is not installed on the Car Thing yet (settings page: Install)");
     if (!r.watchdog) {
       console.log("[adb] installing the adbd watchdog on the Car Thing");
       await installWatchdog(WATCHDOG);
       console.log("[adb] adbd watchdog installed");
+    }
+    if (!r.loader && r.backup) {
+      // It was installed before (the backup of the original screen is on /var, which both system
+      // slots share) and is gone now: after repeated failed boots the Car Thing falls back to its
+      // other system slot, which still has the stock screen. Put Sidecar's back.
+      console.log("[adb] Sidecar's screen is missing on the Car Thing (system slot switch?), reinstalling");
+      await installLoader(LOADER, cfg.port);
+      console.log("[adb] Sidecar's screen reinstalled");
+    } else if (!r.loader) {
+      console.log("[adb] Sidecar is not installed on the Car Thing yet (settings page: Install)");
     }
   } catch (err) {
     console.warn("[adb] setup failed:", err instanceof Error ? err.message : err);

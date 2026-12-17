@@ -9,12 +9,14 @@
 // Uses the adb found by companion/adb.ts. Node 24 has WebSocket built in.
 
 import fs from "node:fs";
-import { adbPath, adb } from "../companion/adb.ts";
+import { adbPath, adb, findDevice } from "../companion/adb.ts";
 
 const LOCAL_PORT = 9223;
 
 export async function connect(): Promise<{ send: (method: string, params?: object) => Promise<any>; close: () => void }> {
   await new Promise((r) => setTimeout(r, 2000));
+  if (!(await findDevice())) throw new Error("No Car Thing on adb"); // also aims the commands below at it
+
   const fwd = await adb(["forward", "--list"]); // answered by the PC's adb server, not the device
   if (!fwd.includes(`tcp:${LOCAL_PORT} tcp:2222`)) await adb(["forward", `tcp:${LOCAL_PORT}`, "tcp:2222"]);
   const list = (await (await fetch(`http://127.0.0.1:${LOCAL_PORT}/json`)).json()) as any[];
