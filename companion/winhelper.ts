@@ -21,6 +21,7 @@ export interface AudioState {
   micMuted: boolean | null; // null: no microphone
   spkMuted: boolean | null;
   volume: number | null;
+  musicVolume: number | null; // the playing app's own volume in the mixer; null: no app or no sound yet
 }
 
 export function appName(aumid: string): string {
@@ -48,7 +49,7 @@ export function splitArtist(artist: string, album: string): { artist: string; al
 
 export class WinHelper extends EventEmitter {
   media: MediaState | null = null;
-  audio: AudioState = { micMuted: null, spkMuted: null, volume: null };
+  audio: AudioState = { micMuted: null, spkMuted: null, volume: null, musicVolume: null };
   net: { rx: number; tx: number; t: number } | null = null;
   art: Buffer | null = null;
   artVersion = 0;
@@ -135,6 +136,7 @@ export class WinHelper extends EventEmitter {
       if (typeof j.micMuted === "boolean") this.audio.micMuted = j.micMuted;
       if (typeof j.spkMuted === "boolean") this.audio.spkMuted = j.spkMuted;
       if (typeof j.volume === "number" && j.volume >= 0) this.audio.volume = j.volume;
+      if (typeof j.musicVolume === "number" && j.musicVolume >= 0) this.audio.musicVolume = j.musicVolume;
       if (res) res(j);
       this.emit("audio", this.audio);
       return;
@@ -156,6 +158,7 @@ export class WinHelper extends EventEmitter {
         micMuted: tri(j.micMuted),
         spkMuted: tri(j.spkMuted),
         volume: typeof j.volume === "number" && j.volume >= 0 ? j.volume : null,
+        musicVolume: typeof j.musicVolume === "number" && j.musicVolume >= 0 ? j.musicVolume : null,
       };
       const m = j.media;
       if (m && (m.title || m.artist)) {
@@ -181,12 +184,17 @@ export class WinHelper extends EventEmitter {
 }
 
 // Opens Apple Music and plays the whole library shuffled (see win/applemusic.ps1). One run at a time.
-let startingMusic: Promise<{ ok: boolean; error?: string }> | null = null;
-export function startAppleMusic(): Promise<{ ok: boolean; error?: string }> {
+// quiet: a game is running, so never take the focus or move the mouse; `queue` in the result means
+// Apple Music already had a queue loaded and that was resumed instead of the whole library.
+type MusicStart = { ok: boolean; error?: string; queue?: boolean };
+let startingMusic: Promise<MusicStart> | null = null;
+export function startAppleMusic(quiet = false): Promise<MusicStart> {
   if (startingMusic) return startingMusic;
   const script = fileURLToPath(new URL("./win/applemusic.ps1", import.meta.url));
-  startingMusic = new Promise<{ ok: boolean; error?: string }>((resolve) => {
-    const p = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], {
+  startingMusic = new Promise<MusicStart>((resolve) => {
+    const args = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script];
+    if (quiet) args.push("-Quiet");
+    const p = spawn("powershell.exe", args, {
       windowsHide: true,
       stdio: ["ignore", "pipe", "ignore"],
     });
@@ -199,7 +207,7 @@ export function startAppleMusic(): Promise<{ ok: boolean; error?: string }> {
       clearTimeout(timer);
       try {
         const j = JSON.parse(out.trim().split(/\r?\n/).pop() || "");
-        resolve({ ok: !!j.ok, error: typeof j.error === "string" ? j.error : undefined });
+        resolve({ ok: !!j.ok, error: typeof j.error === "string" ? j.error : undefined, queue: j.queue === true });
       } catch {
         resolve({ ok: false, error: "Apple Music took too long" });
       }

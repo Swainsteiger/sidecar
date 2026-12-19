@@ -2,6 +2,7 @@
 # Every second it prints a JSON line with now-playing info (Windows media controls), mic/speaker mute,
 # volume and network byte counters. It reads commands on stdin, one per line: "<id> <command> [arg]",
 # and answers {"ack":id,"ok":true|false,...}. Commands: playpause next prev micmute mute volup voldown vol <0-100>
+# shuffle musicup musicdown (the playing app's own volume in the Volume Mixer, not the PC's)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
@@ -31,6 +32,35 @@ interface IMMDeviceEnumerator {
   int GetDefaultAudioEndpoint(int flow, int role, out IMMDevice device);
 }
 [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumeratorCom { }
+// Per-app volume (what the Volume Mixer shows per app): sessions on the speakers, by process id.
+[ComImport, Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionManager2 {
+  int GetAudioSessionControl(IntPtr guid, uint flags, out IntPtr ctl);
+  int GetSimpleAudioVolume(IntPtr guid, uint flags, out IntPtr vol);
+  int GetSessionEnumerator(out IAudioSessionEnumerator e);
+}
+[ComImport, Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionEnumerator {
+  int GetCount(out int n);
+  int GetSession(int i, [MarshalAs(UnmanagedType.IUnknown)] out object s);
+}
+[ComImport, Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioSessionControl2 {
+  int GetState(out int s); int GetDisplayName(out IntPtr n); int SetDisplayName(IntPtr n, IntPtr g);
+  int GetIconPath(out IntPtr p); int SetIconPath(IntPtr p, IntPtr g); int GetGroupingParam(out Guid g);
+  int SetGroupingParam(IntPtr a, IntPtr b); int RegisterAudioSessionNotification(IntPtr n);
+  int UnregisterAudioSessionNotification(IntPtr n);
+  int GetSessionIdentifier(out IntPtr s); int GetSessionInstanceIdentifier(out IntPtr s);
+  int GetProcessId(out uint pid);
+}
+// The session objects refuse ISimpleAudioVolume (E_NOINTERFACE, seen on this PC) but give out the
+// per-channel volume, which scales the app's sound the same way.
+[ComImport, Guid("1C158861-B533-4B30-B1CF-E853E51C59B8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IChannelAudioVolume {
+  int GetChannelCount(out uint c);
+  int SetChannelVolume(uint i, float l, ref Guid g);
+  int GetChannelVolume(uint i, out float l);
+}
 public static class SidecarAudio {
   static IMMDevice Device(int flow, int role) {
     var e = (IMMDeviceEnumerator)new MMDeviceEnumeratorCom();
@@ -74,6 +104,45 @@ public static class SidecarAudio {
     v.SetMasterVolumeLevelScalar(Math.Max(0, Math.Min(100, pct)) / 100f, ref ctx);
     if (pct > 0) { bool m; v.GetMute(out m); if (m) v.SetMute(false, ref ctx); }
     return GetVolume();
+  }
+  // The volume controls of every speaker session that belongs to one of these processes.
+  static System.Collections.Generic.List<IChannelAudioVolume> AppVols(int[] pids) {
+    var list = new System.Collections.Generic.List<IChannelAudioVolume>();
+    if (pids == null || pids.Length == 0) return list;
+    IMMDevice d = Device(0, 0); if (d == null) return list;
+    Guid iid = typeof(IAudioSessionManager2).GUID;
+    object o;
+    if (d.Activate(ref iid, 23, IntPtr.Zero, out o) != 0) return list;
+    IAudioSessionEnumerator en;
+    if (((IAudioSessionManager2)o).GetSessionEnumerator(out en) != 0) return list;
+    int n; en.GetCount(out n);
+    for (int i = 0; i < n; i++) {
+      object s;
+      if (en.GetSession(i, out s) != 0) continue;
+      var c = s as IAudioSessionControl2; if (c == null) continue;
+      uint pid; if (c.GetProcessId(out pid) != 0) continue;
+      if (Array.IndexOf(pids, (int)pid) < 0) continue;
+      var v = s as IChannelAudioVolume; if (v != null) list.Add(v);
+    }
+    return list;
+  }
+  // -1: the app has no sound session (yet). Reports the loudest channel of the first session.
+  public static int GetAppVolume(int[] pids) {
+    var l = AppVols(pids); if (l.Count == 0) return -1;
+    uint k; l[0].GetChannelCount(out k);
+    float best = 0;
+    for (uint i = 0; i < k; i++) { float x; l[0].GetChannelVolume(i, out x); if (x > best) best = x; }
+    return (int)Math.Round(best * 100);
+  }
+  public static int SetAppVolume(int[] pids, int pct) {
+    var l = AppVols(pids); if (l.Count == 0) return -1;
+    Guid ctx = Guid.Empty;
+    float f = Math.Max(0, Math.Min(100, pct)) / 100f;
+    foreach (var v in l) {
+      uint k; v.GetChannelCount(out k);
+      for (uint i = 0; i < k; i++) v.SetChannelVolume(i, f, ref ctx);
+    }
+    return GetAppVolume(pids);
   }
 }
 '@
@@ -236,6 +305,29 @@ function Invoke-Media($action) {
   return $false
 }
 
+# Process ids of the app behind the current media session, for its own volume in the mixer.
+function Get-MusicPids {
+  if (-not $media) { return [int[]]@() }
+  $s = $media.GetCurrentSession()
+  if (-not $s) { return [int[]]@() }
+  $id = [string]$s.SourceAppUserModelId
+  $names = $null
+  # Apple Music plays its sound from a helper process, AMPLibraryAgent.
+  if ($id -like 'AppleInc.AppleMusic*') { $names = 'AppleMusic', 'AMPLibraryAgent' }
+  elseif ($id -match 'spotify') { $names = 'Spotify' }
+  elseif ($id -match '([^\\/!]+)\.exe$') { $names = $Matches[1] }
+  if (-not $names) { return [int[]]@() }
+  return [int[]]@(Get-Process -Name $names -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+}
+
+function Step-MusicVolume($delta) {
+  $pids = Get-MusicPids
+  if ($pids.Count -eq 0) { throw 'No music app playing' }
+  $cur = [SidecarAudio]::GetAppVolume($pids)
+  if ($cur -lt 0) { throw 'The music app has no sound yet' }
+  return [SidecarAudio]::SetAppVolume($pids, $cur + $delta)
+}
+
 function Send-Key($code) {
   (New-Object -ComObject WScript.Shell).SendKeys([string][char]$code)
 }
@@ -286,6 +378,8 @@ while ($true) {
         'volup' { $reply.volume = [SidecarAudio]::SetVolume([SidecarAudio]::GetVolume() + 4) }
         'voldown' { $reply.volume = [SidecarAudio]::SetVolume([SidecarAudio]::GetVolume() - 4) }
         'vol' { $reply.volume = [SidecarAudio]::SetVolume([int]$arg) }
+        'musicup' { $reply.musicVolume = Step-MusicVolume 5 }
+        'musicdown' { $reply.musicVolume = Step-MusicVolume -5 }
         'shuffle' {
           $done = $false
           try { $done = Invoke-Media 'shuffle' } catch { }
@@ -318,6 +412,7 @@ while ($true) {
       $state.spkMuted = [SidecarAudio]::GetMute(0)
       $state.volume = [SidecarAudio]::GetVolume()
     } catch { }
+    try { if ($state.media) { $state.musicVolume = [SidecarAudio]::GetAppVolume((Get-MusicPids)) } } catch { }
     try { $state.net = Get-NetBytes } catch { }
     [Console]::Out.WriteLine(($state | ConvertTo-Json -Compress -Depth 4))
   }

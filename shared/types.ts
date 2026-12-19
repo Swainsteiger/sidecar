@@ -109,6 +109,7 @@ export interface AudioData {
   micMuted: boolean | null; // null: no device
   spkMuted: boolean | null;
   volume: number | null;
+  musicVolume: number | null; // the music app's own volume (Volume Mixer), not the PC's
 }
 
 export interface NetworkData {
@@ -216,7 +217,7 @@ export interface Payloads {
 // What the Car Thing posts to /api/action.
 export type Action =
   | { action: "shortcut"; index: number }
-  | { action: "media"; cmd: "playpause" | "next" | "prev" | "volup" | "voldown" | "micmute" | "mute" | "shuffle" | "startmusic" }
+  | { action: "media"; cmd: "playpause" | "next" | "prev" | "volup" | "voldown" | "micmute" | "mute" | "shuffle" | "startmusic" | "musicup" | "musicdown" }
   | { action: "steam"; id: number }
   | { action: "speedtest" }
   | { action: "brightness"; step?: number; level?: number } // step/level in %

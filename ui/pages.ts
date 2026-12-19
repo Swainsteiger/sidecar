@@ -347,13 +347,19 @@ export function pageWeather(v: View): string {
 export function pageMedia(v: View, posNow: number | null): string {
   const m = v.data.media;
   const a = v.data.audio;
+  // The volume buttons change the music app's own volume (Volume Mixer) while one is playing, so the
+  // music can go down under Discord; the knob changes the PC's volume on this page (ui/main.ts).
+  // With no music app, the buttons change the PC's volume.
+  const mv = m && a && a.musicVolume !== null && a.musicVolume !== undefined ? a.musicVolume : null;
+  const music = mv !== null;
+  const lvl = music ? mv : a && a.volume !== null ? a.volume : null;
   const toggles = `<div class="m-toggles">
     <div class="tg" data-f="media:startmusic">${icons.shuffle}<span>Shuffle all</span></div>
     <div class="tg${a && a.micMuted ? " lit bad" : ""}" data-f="media:micmute">${a && a.micMuted ? icons.micmute : icons.mic}<span>${a && a.micMuted ? "Mic off" : "Mic on"}</span></div>
     <div class="tg${a && a.spkMuted ? " lit bad" : ""}" data-f="media:mute">${a && a.spkMuted ? icons.mute : icons.speaker}<span>${a && a.spkMuted ? "Muted" : "Sound"}</span></div>
-    <div class="tg" data-f="media:voldown">${icons.voldown}<span>Vol −</span></div>
-    <div class="tg vol"><span class="num">${a && a.volume !== null ? `${a.volume}%` : "–"}</span>${bar(a && a.volume !== null ? a.volume : 0, "accent", true)}</div>
-    <div class="tg" data-f="media:volup">${icons.volup}<span>Vol +</span></div>
+    <div class="tg" data-f="media:${music ? "musicdown" : "voldown"}">${icons.voldown}<span>${music ? "Music −" : "Vol −"}</span></div>
+    <div class="tg vol"><span class="num">${lvl !== null ? `${lvl}%` : "–"}</span>${bar(lvl !== null ? lvl : 0, "accent", true)}<span class="vl">${music ? "Music" : "PC"}${music && a && a.volume !== null ? ` · PC ${a.volume}%` : ""}</span></div>
+    <div class="tg" data-f="media:${music ? "musicup" : "volup"}">${icons.volup}<span>${music ? "Music +" : "Vol +"}</span></div>
   </div>`;
   if (!m) {
     return `<div class="media">

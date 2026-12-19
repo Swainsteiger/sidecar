@@ -299,7 +299,7 @@ try {
 
 // ---------- actions from the Car Thing ----------
 
-const MEDIA_KINDS = new Set(["playpause", "next", "prev", "volup", "voldown", "micmute", "mute", "shuffle"]);
+const MEDIA_KINDS = new Set(["playpause", "next", "prev", "volup", "voldown", "micmute", "mute", "shuffle", "musicup", "musicdown"]);
 
 async function helperCommand(cmd: string): Promise<ActionResult> {
   const r = await helper.command(cmd);
@@ -307,6 +307,7 @@ async function helperCommand(cmd: string): Promise<ActionResult> {
   if (cmd === "micmute") return { ok: true, message: r.micMuted ? "Mic muted" : "Mic on" };
   if (cmd === "mute") return { ok: true, message: r.spkMuted ? "Sound muted" : "Sound on" };
   if (cmd === "volup" || cmd === "voldown") return { ok: true, message: `Volume ${r.volume}%` };
+  if (cmd === "musicup" || cmd === "musicdown") return { ok: true, message: `Music volume ${r.musicVolume}%` };
   return { ok: true };
 }
 
@@ -323,14 +324,17 @@ async function handleAction(a: Action): Promise<ActionResult> {
     }
     case "media":
       if (a.cmd === "startmusic") {
-        // It has to bring Apple Music to the front and click in it, which would throw you out of a game.
-        const playing = state.steam && state.steam.playing;
-        if (playing) return { ok: false, error: `Not while ${playing.name} is running` };
-        const r = await startAppleMusic();
-        return r.ok ? { ok: true, message: "Shuffling all songs" } : { ok: false, error: r.error || "Couldn't start Apple Music" };
+        // Normally it brings Apple Music to the front and double-clicks a song. In a game that would
+        // throw you out of it, so it starts playback in the background instead (see applemusic.ps1).
+        const inGame = !!(state.steam && state.steam.playing);
+        const r = await startAppleMusic(inGame);
+        if (!r.ok) return { ok: false, error: r.error || "Couldn't start Apple Music" };
+        return { ok: true, message: r.queue ? "Playing your queue on shuffle" : "Shuffling all songs" };
       }
       if (!MEDIA_KINDS.has(a.cmd)) return { ok: false, error: "Unknown command" };
-      if (a.cmd === "shuffle") return helper.running ? helperCommand("shuffle") : { ok: false, error: "Shuffle isn't available" };
+      if (a.cmd === "shuffle" || a.cmd === "musicup" || a.cmd === "musicdown") {
+        return helper.running ? helperCommand(a.cmd) : { ok: false, error: "Not available right now" };
+      }
       if (helper.running) return helperCommand(a.cmd);
       return runShortcut({ label: a.cmd, kind: a.cmd, arg: "" });
     case "steam": {
@@ -368,22 +372,36 @@ async function changeBrightness(stepPct: number, levelPct?: number): Promise<Act
   saveConfig(next);
   cfg = next;
   push("config", configPayload());
-  await applyBrightness(true);
+  void applyBrightness(true); // answer now; the write catches up with the newest level
   if (!link.serial) return { ok: false, error: "Car Thing not connected" };
   return { ok: true, message: `${night ? "Night brightness" : "Brightness"} ${pct}%` };
 }
 
+// One write at a time, always of the newest level: adb commands are spaced 1.5 s apart, so writing
+// every press made the screen step through each level for seconds after fast presses. Presses that
+// come in while a write is running only change the level the next write uses.
 let lastBrightness = -1;
-async function applyBrightness(force = false) {
-  if (!link.serial) return;
-  const level = isNight(cfg) ? cfg.nightBrightness : cfg.brightness;
-  if (!force && level === lastBrightness) return;
-  try {
-    await setBrightness(level);
-    lastBrightness = level;
-  } catch (err) {
-    console.warn("[brightness]", err instanceof Error ? err.message : err);
-  }
+let wantedBrightness = -1;
+let brightnessWrite: Promise<void> | null = null;
+function applyBrightness(force = false): Promise<void> {
+  if (!link.serial) return Promise.resolve();
+  wantedBrightness = isNight(cfg) ? cfg.nightBrightness : cfg.brightness;
+  if (brightnessWrite) return brightnessWrite;
+  if (force) lastBrightness = -1;
+  if (wantedBrightness === lastBrightness) return Promise.resolve();
+  brightnessWrite = (async () => {
+    while (wantedBrightness !== lastBrightness) {
+      const level = wantedBrightness;
+      try {
+        await setBrightness(level);
+        lastBrightness = level;
+      } catch (err) {
+        console.warn("[brightness]", err instanceof Error ? err.message : err);
+        return;
+      }
+    }
+  })().finally(() => (brightnessWrite = null));
+  return brightnessWrite;
 }
 
 // ---------- HTTP ----------

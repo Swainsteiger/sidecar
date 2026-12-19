@@ -262,6 +262,14 @@ function applyFocus(scroll: boolean) {
     setMode("rail");
     return;
   }
+  // On the Media page the knob turns the volume, so it stays on Play (or Start playing): pressing the
+  // knob plays or pauses.
+  if (page === "media") {
+    for (let i = 0; i < els.length; i++) {
+      const f = els[i].getAttribute("data-f");
+      if (f === "media:playpause" || (f === "media:startmusic" && els[i].classList.contains("m-start"))) focus = i;
+    }
+  }
   if (focus >= els.length) focus = els.length - 1;
   const el = els[focus];
   el.classList.add("focus");
@@ -366,6 +374,11 @@ window.addEventListener(
     if (volUser) stepVol(dir);
     else if (brightOpen) stepBright(dir);
     else if (mode === "rail") stepPage(dir);
+    // On the Media page the knob is the PC's volume (the on-screen buttons are the music app's).
+    else if (page === "media") {
+      act(dir > 0 ? "media:volup" : "media:voldown");
+      touchIdle();
+    }
     else {
       const n = focusables().length;
       if (!n) return setMode("rail");
